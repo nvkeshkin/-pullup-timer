@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>WOD Timer Pro</title>
+<style>
+body{margin:0;font-family:-apple-system,sans-serif;color:#fff;text-align:center}
+#setup{padding:20px;background:#111;min-height:100vh}
+#run{display:none;height:100vh;justify-content:center;align-items:center;flex-direction:column}
+input{width:70px;padding:8px;margin:4px}
+button{padding:12px 20px;font-size:18px;border:none;border-radius:10px}
+.work{background:#1f8f3a}.rest{background:#b22222}.done{background:#222}
+#title{font-size:2rem;font-weight:700;padding:0 15px}
+#round{font-size:1.3rem;margin:10px}
+#time{font-size:min(34vw,13rem);font-weight:800}
+</style>
+</head>
+<body>
+
+<div id="setup">
+<h2>Настройки</h2>
+<p>Вис / Скапулярные</p>
+Работа <input id="w1" value="30"> Отдых <input id="r1" value="60"> Раунды <input id="n1" value="3"><br>
+<p>Пауза между блоками</p>
+<input id="gap1" value="90"><br>
+<p>Подтягивания</p>
+Работа <input id="w2" value="30"> Отдых <input id="r2" value="75"> Раунды <input id="n2" value="4"><br><br>
+<button onclick="start()">START</button>
+</div>
+
+<div id="run" class="done">
+<div id="title"></div>
+<div id="round"></div>
+<div id="time"></div>
+<button id="pause" onclick="togglePause()">PAUSE</button>
+</div>
+
+<script>
+let steps=[],i=0,left=0,timer=null,paused=false;
+
+function beep(f=1000){
+ const a=new(window.AudioContext||window.webkitAudioContext)();
+ const o=a.createOscillator(),g=a.createGain();
+ o.frequency.value=f;o.connect(g);g.connect(a.destination);
+ o.start();g.gain.value=.2;o.stop(a.currentTime+.15);
+}
+function speak(x){
+ if(window.speechSynthesis){
+  speechSynthesis.cancel();
+  const u=new SpeechSynthesisUtterance(x);
+  u.lang='ru-RU';
+  speechSynthesis.speak(u);
+ }
+}
+function vib(){ if(navigator.vibrate) navigator.vibrate(200); }
+
+function build(){
+ const w1=+w1v.value,r1=+r1v.value,n1=+n1v.value,g=+gap1v.value;
+ const w2=+w2v.value,r2=+r2v.value,n2=+n2v.value;
+
+ for(let k=1;k<=n1;k++){
+  steps.push(["Вис", "work", w1, k, n1]);
+  if(k<n1) steps.push(["Отдых","rest",r1,k,n1]);
+ }
+ steps.push(["Пауза","rest",g,0,0]);
+
+ for(let k=1;k<=n1;k++){
+  steps.push(["Скапулярные","work",w1,k,n1]);
+  if(k<n1) steps.push(["Отдых","rest",r1,k,n1]);
+ }
+ steps.push(["Пауза","rest",g,0,0]);
+
+ for(let k=1;k<=n2;k++){
+  steps.push(["Подтягивания","work",w2,k,n2]);
+  if(k<n2) steps.push(["Отдых","rest",r2,k,n2]);
+ }
+}
+
+function load(){
+ if(i>=steps.length){
+   run.className='done';
+   title.textContent='Тренировка завершена';
+   round.textContent='';
+   time.textContent='✓';
+   speak('Тренировка завершена');
+   return;
+ }
+ let s=steps[i];
+ title.textContent=s[0];
+ round.textContent=s[3]?`Раунд ${s[3]} из ${s[4]}`:'';
+ left=s[2];
+ time.textContent=left;
+ run.className=s[1];
+ beep(); vib(); speak(s[0]);
+}
+
+function tick(){
+ if(paused) return;
+ left--;
+ if(left<=5 && left>0){ speak(String(left)); }
+ time.textContent=left;
+ if(left<=0){ i++; load(); }
+}
+
+function start(){
+ setup.style.display='none';
+ run.style.display='flex';
+ build();
+
+ speak('Три');
+ setTimeout(()=>speak('Два'),1000);
+ setTimeout(()=>speak('Один'),2000);
+ setTimeout(()=>{speak('Старт'); load(); timer=setInterval(tick,1000);},3000);
+}
+
+function togglePause(){
+ paused=!paused;
+ pause.textContent=paused?'RESUME':'PAUSE';
+}
+
+const w1v=document.getElementById('w1');
+const r1v=document.getElementById('r1');
+const n1v=document.getElementById('n1');
+const gap1v=document.getElementById('gap1');
+const w2v=document.getElementById('w2');
+const r2v=document.getElementById('r2');
+const n2v=document.getElementById('n2');
+</script>
+</body>
+</html>
