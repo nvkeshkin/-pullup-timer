@@ -1,132 +1,127 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="ru">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<title>WOD Timer Pro</title>
+<meta name="theme-color" content="#111">
+<title>WOD Timer Pro 3.1</title>
 <style>
-body{margin:0;font-family:-apple-system,sans-serif;color:#fff;text-align:center}
-#setup{padding:20px;background:#111;min-height:100vh}
-#run{display:none;height:100vh;justify-content:center;align-items:center;flex-direction:column}
-input{width:70px;padding:8px;margin:4px}
-button{padding:12px 20px;font-size:18px;border:none;border-radius:10px}
-.work{background:#1f8f3a}.rest{background:#b22222}.done{background:#222}
-#title{font-size:2rem;font-weight:700;padding:0 15px}
-#round{font-size:1.3rem;margin:10px}
-#time{font-size:min(34vw,13rem);font-weight:800}
+*{box-sizing:border-box}body{margin:0;font-family:-apple-system,BlinkMacSystemFont,sans-serif;background:#111;color:#fff}
+#setup{min-height:100vh;padding:18px 14px 32px;max-width:850px;margin:auto}
+h1{font-size:1.5rem;margin:4px 0 8px}.sub,.hint{opacity:.65}.exercise,.settings{background:#1b1b1b;border:1px solid #333;border-radius:14px;padding:12px;margin:10px 0}
+.row{display:flex;gap:7px;align-items:center;flex-wrap:wrap}input{background:#252525;color:#fff;border:1px solid #444;border-radius:8px;padding:9px;width:90px}input.name{flex:1;width:auto;min-width:150px}
+label{font-size:.75rem;opacity:.65;display:block;margin:6px 0 3px}button{border:0;border-radius:9px;padding:10px 13px;background:#333;color:#fff}button.primary{background:#fff;color:#111;font-weight:700}button.danger{background:#5b2222}.actions{display:flex;gap:8px;margin-top:16px;flex-wrap:wrap}
+#run{display:none;height:100vh;height:100dvh;justify-content:center;align-items:center;flex-direction:column;text-align:center;overflow:hidden}.work{background:#176b2b}.rest{background:#8c1d1d}.done{background:#111}
+#title{font-size:clamp(1.7rem,7vw,3rem);font-weight:800;padding:0 18px}#round{font-size:1.1rem;margin:8px}
+#time{font-size:min(35vw,13rem);font-weight:900;line-height:.95;margin:8px 0}#next{opacity:.75;min-height:1.3em}
+#progress{width:min(70vw,260px);height:min(70vw,260px)}svg{width:100%;height:100%;transform:rotate(-90deg)}
+circle{fill:none;stroke-width:10}.track{stroke:rgba(255,255,255,.16)}.bar{stroke:#fff;stroke-linecap:round}
+#pauseBtn{margin-top:12px;background:rgba(255,255,255,.18)}
 </style>
 </head>
 <body>
-
 <div id="setup">
-<h2>Настройки</h2>
-<p>Вис / Скапулярные</p>
-Работа <input id="w1" value="30"> Отдых <input id="r1" value="60"> Раунды <input id="n1" value="3"><br>
-<p>Пауза между блоками</p>
-<input id="gap1" value="90"><br>
-<p>Подтягивания</p>
-Работа <input id="w2" value="30"> Отдых <input id="r2" value="75"> Раунды <input id="n2" value="4"><br><br>
-<button onclick="start()">START</button>
+<h1>WOD Timer Pro 3.1</h1>
+<p class="sub">Настраиваемый суперсет. Настройки сохраняются автоматически.</p>
+<div id="list"></div>
+<div class="settings"><label>Пауза между упражнениями, сек</label><input id="between" type="number" min="0" value="90"></div>
+<div class="actions"><button onclick="addExercise()">+ Добавить упражнение</button><button class="primary" onclick="startWorkout()">START</button></div>
 </div>
 
 <div id="run" class="done">
-<div id="title"></div>
-<div id="round"></div>
-<div id="time"></div>
-<button id="pause" onclick="togglePause()">PAUSE</button>
+<div id="title">Готов?</div><div id="round"></div>
+<div id="progress"><svg viewBox="0 0 220 220"><circle class="track" cx="110" cy="110" r="95"></circle><circle id="bar" class="bar" cx="110" cy="110" r="95"></circle></svg></div>
+<div id="time">00</div><div id="next"></div><button id="pauseBtn" onclick="togglePause()">PAUSE</button>
 </div>
 
 <script>
-let steps=[],i=0,left=0,timer=null,paused=false;
+const defaults=[
+{name:"Негативные подтягивания",work:30,rest:60,rounds:3},
+{name:"Скапулярные",work:30,rest:60,rounds:3},
+{name:"Подтягивания с опорой",work:30,rest:75,rounds:4}
+];
+let exercises=[],steps=[],idx=0,left=0,total=0,timer=null,paused=false,wakeLock=null,audioCtx=null,speaking=false,queue=[];
+const $=id=>document.getElementById(id), bar=$("bar"),circ=2*Math.PI*95;
+bar.style.strokeDasharray=circ;
 
-function beep(f=1000){
- const a=new(window.AudioContext||window.webkitAudioContext)();
- const o=a.createOscillator(),g=a.createGain();
- o.frequency.value=f;o.connect(g);g.connect(a.destination);
- o.start();g.gain.value=.2;o.stop(a.currentTime+.15);
+function save(){localStorage.setItem("wodTimerExercises",JSON.stringify(exercises));localStorage.setItem("wodTimerBetween",$("between").value)}
+function loadSettings(){
+ try{const s=JSON.parse(localStorage.getItem("wodTimerExercises"));exercises=Array.isArray(s)&&s.length?s:structuredClone(defaults)}catch(e){exercises=structuredClone(defaults)}
+ const g=localStorage.getItem("wodTimerBetween");if(g!==null)$("between").value=g;render()
 }
-function speak(x){
- if(window.speechSynthesis){
-  speechSynthesis.cancel();
-  const u=new SpeechSynthesisUtterance(x);
-  u.lang='ru-RU';
-  speechSynthesis.speak(u);
- }
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#039;"}[c]))}
+function render(){
+ const list=$("list");list.innerHTML="";
+ exercises.forEach((e,i)=>{
+  const d=document.createElement("div");d.className="exercise";
+  d.innerHTML=`<div class="row"><input class="name" data-i="${i}" data-k="name" value="${esc(e.name)}">
+  <button onclick="moveExercise(${i},-1)" ${i?"":"disabled"}>↑</button>
+  <button onclick="moveExercise(${i},1)" ${i===exercises.length-1?"disabled":""}>↓</button>
+  <button class="danger" onclick="removeExercise(${i})">Удалить</button></div>
+  <div class="row"><div><label>Работа</label><input type="number" min="1" data-i="${i}" data-k="work" value="${e.work}"></div>
+  <div><label>Отдых</label><input type="number" min="0" data-i="${i}" data-k="rest" value="${e.rest}"></div>
+  <div><label>Раунды</label><input type="number" min="1" data-i="${i}" data-k="rounds" value="${e.rounds}"></div></div>`;
+  list.appendChild(d)
+ });
+ document.querySelectorAll("#list input[data-i]").forEach(el=>el.onchange=()=>{
+  const i=+el.dataset.i,k=el.dataset.k;exercises[i][k]=k==="name"?(el.value.trim()||"Упражнение"):Math.max(k==="rounds"?1:0,+el.value||0);save();render()
+ });
+ $("between").onchange=()=>{ $("between").value=Math.max(0,+$("between").value||0);save() }
 }
-function vib(){ if(navigator.vibrate) navigator.vibrate(200); }
+function addExercise(){exercises.push({name:"Новое упражнение",work:30,rest:60,rounds:3});save();render()}
+function removeExercise(i){if(exercises.length>1){exercises.splice(i,1);save();render()}}
+function moveExercise(i,d){let j=i+d;if(j<0||j>=exercises.length)return;[exercises[i],exercises[j]]=[exercises[j],exercises[i]];save();render()}
 
-function build(){
- const w1=+w1v.value,r1=+r1v.value,n1=+n1v.value,g=+gap1v.value;
- const w2=+w2v.value,r2=+r2v.value,n2=+n2v.value;
-
- for(let k=1;k<=n1;k++){
-  steps.push(["Вис", "work", w1, k, n1]);
-  if(k<n1) steps.push(["Отдых","rest",r1,k,n1]);
- }
- steps.push(["Пауза","rest",g,0,0]);
-
- for(let k=1;k<=n1;k++){
-  steps.push(["Скапулярные","work",w1,k,n1]);
-  if(k<n1) steps.push(["Отдых","rest",r1,k,n1]);
- }
- steps.push(["Пауза","rest",g,0,0]);
-
- for(let k=1;k<=n2;k++){
-  steps.push(["Подтягивания","work",w2,k,n2]);
-  if(k<n2) steps.push(["Отдых","rest",r2,k,n2]);
- }
+function buildWorkout(){
+ steps=[];let gap=Math.max(0,+$("between").value||0);
+ exercises.forEach((e,ei)=>{
+  for(let r=1;r<=e.rounds;r++){
+   steps.push({name:e.name,type:"work",duration:e.work,round:r,total:e.rounds});
+   if(r<e.rounds)steps.push({name:"Отдых",type:"rest",duration:e.rest,round:r,total:e.rounds})
+  }
+  if(ei<exercises.length-1&&gap)steps.push({name:"Пауза между упражнениями",type:"rest",duration:gap,round:0,total:0})
+ })
 }
+async function wake(){try{if("wakeLock"in navigator)wakeLock=await navigator.wakeLock.request("screen")}catch(e){}}
+async function releaseWake(){try{if(wakeLock){await wakeLock.release();wakeLock=null}}catch(e){}}
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&timer&&!paused)wake()})
 
-function load(){
- if(i>=steps.length){
-   run.className='done';
-   title.textContent='Тренировка завершена';
-   round.textContent='';
-   time.textContent='✓';
-   speak('Тренировка завершена');
-   return;
- }
- let s=steps[i];
- title.textContent=s[0];
- round.textContent=s[3]?`Раунд ${s[3]} из ${s[4]}`:'';
- left=s[2];
- time.textContent=left;
- run.className=s[1];
- beep(); vib(); speak(s[0]);
+function audio(){try{if(!audioCtx)audioCtx=new(window.AudioContext||window.webkitAudioContext)();if(audioCtx.state==="suspended")audioCtx.resume()}catch(e){}}
+function beep(f=1000,d=.12){try{audio();let o=audioCtx.createOscillator(),g=audioCtx.createGain();o.frequency.value=f;o.connect(g);g.connect(audioCtx.destination);g.gain.setValueAtTime(.18,audioCtx.currentTime);g.gain.exponentialRampToValueAtTime(.001,audioCtx.currentTime+d);o.start();o.stop(audioCtx.currentTime+d)}catch(e){}}
+function vib(p=80){if(navigator.vibrate)navigator.vibrate(p)}
+function speak(t,priority=false){
+ if(!("speechSynthesis"in window))return;
+ if(priority)queue=[];queue.push(String(t));processSpeech()
 }
+function processSpeech(){
+ if(speaking||!queue.length)return;speaking=true;
+ let u=new SpeechSynthesisUtterance(queue.shift());u.lang="ru-RU";u.rate=1;u.onend=u.onerror=()=>{speaking=false;processSpeech()};speechSynthesis.speak(u)
+}
+function stopSpeech(){if("speechSynthesis"in window){speechSynthesis.cancel();queue=[];speaking=false}}
 
+function progress(){bar.style.strokeDashoffset=circ*(1-(total?left/total:0))}
+function nextText(){let n=steps[idx+1];$("next").textContent=n?(n.round?`Далее: ${n.name} — раунд ${n.round} из ${n.total}`:`Далее: ${n.name}`):""}
+function loadStep(){
+ if(idx>=steps.length){finish();return}
+ let s=steps[idx];left=total=s.duration;document.body.className=s.type;$("title").textContent=s.name;$("round").textContent=s.round?`Раунд ${s.round} из ${s.total}`:"";$("time").textContent=left;progress();nextText();
+ beep(s.type==="work"?1200:650);vib(90);speak(s.name,true)
+}
 function tick(){
- if(paused) return;
- left--;
- if(left<=5 && left>0){ speak(String(left)); }
- time.textContent=left;
- if(left<=0){ i++; load(); }
+ if(paused)return;left--;$("time").textContent=Math.max(0,left);progress();
+ if(left<=5&&left>0){speak(left,true);beep(900,.08)}
+ if(left<=0){idx++;loadStep()}
 }
-
-function start(){
- setup.style.display='none';
- run.style.display='flex';
- build();
-
- speak('Три');
- setTimeout(()=>speak('Два'),1000);
- setTimeout(()=>speak('Один'),2000);
- setTimeout(()=>{speak('Старт'); load(); timer=setInterval(tick,1000);},3000);
+function startWorkout(){
+ audio();stopSpeech();buildWorkout();idx=0;paused=false;$("pauseBtn").textContent="PAUSE";$("setup").style.display="none";$("run").style.display="flex";wake();
+ speak("Три",true);setTimeout(()=>speak("Два",true),700);setTimeout(()=>speak("Один",true),1400);
+ setTimeout(()=>{speak("Старт",true);loadStep();clearInterval(timer);timer=setInterval(tick,1000)},2100)
 }
-
-function togglePause(){
- paused=!paused;
- pause.textContent=paused?'RESUME':'PAUSE';
+function togglePause(){paused=!paused;$("pauseBtn").textContent=paused?"RESUME":"PAUSE";if(paused)stopSpeech();else{wake();speak("Продолжаем",true);beep(1200)}}
+function finish(){
+ clearInterval(timer);timer=null;stopSpeech();document.body.className="done";$("title").textContent="Тренировка завершена";$("round").textContent="";$("time").textContent="✓";$("next").textContent="";bar.style.strokeDashoffset=0;vib([150,80,150,80,300]);beep(1500,.25);setTimeout(()=>speak("Тренировка завершена",true),250);releaseWake()
 }
-
-const w1v=document.getElementById('w1');
-const r1v=document.getElementById('r1');
-const n1v=document.getElementById('n1');
-const gap1v=document.getElementById('gap1');
-const w2v=document.getElementById('w2');
-const r2v=document.getElementById('r2');
-const n2v=document.getElementById('n2');
+loadSettings();
 </script>
 </body>
 </html>
