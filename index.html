@@ -21,6 +21,7 @@ circle{fill:none;stroke-width:10}.track{stroke:rgba(255,255,255,.16)}.bar{stroke
 </style>
 </head>
 <body>
+<audio id="keepAudio" loop playsinline preload="auto" aria-hidden="true"></audio>
 <div id="setup">
 <h1>WOD Timer Pro 3.1</h1>
 <p class="sub">Настраиваемый суперсет. Настройки сохраняются автоматически.</p>
@@ -87,7 +88,8 @@ async function wake(){try{if("wakeLock"in navigator)wakeLock=await navigator.wak
 async function releaseWake(){try{if(wakeLock){await wakeLock.release();wakeLock=null}}catch(e){}}
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&timer&&!paused)wake()})
 
-function audio(){try{if(!audioCtx)audioCtx=new(window.AudioContext||window.webkitAudioContext)();if(audioCtx.state==="suspended")audioCtx.resume()}catch(e){}}
+function startKeepAudio(){try{ if(!window.keepAudioCtx){window.keepAudioCtx=new(window.AudioContext||window.webkitAudioContext)(); const o=window.keepAudioCtx.createOscillator(),g=window.keepAudioCtx.createGain(); g.gain.value=0; o.connect(g);g.connect(window.keepAudioCtx.destination);o.start();} if(window.keepAudioCtx.state==="suspended")window.keepAudioCtx.resume(); }catch(e){}}
+function audio(){try{startKeepAudio();if(!audioCtx)audioCtx=new(window.AudioContext||window.webkitAudioContext)();if(audioCtx.state==="suspended")audioCtx.resume()}catch(e){}}
 function beep(f=1000,d=.12){try{audio();let o=audioCtx.createOscillator(),g=audioCtx.createGain();o.frequency.value=f;o.connect(g);g.connect(audioCtx.destination);g.gain.setValueAtTime(.18,audioCtx.currentTime);g.gain.exponentialRampToValueAtTime(.001,audioCtx.currentTime+d);o.start();o.stop(audioCtx.currentTime+d)}catch(e){}}
 function vib(p=80){if(navigator.vibrate)navigator.vibrate(p)}
 function speak(t,priority=false){
